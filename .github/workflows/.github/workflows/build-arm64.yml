@@ -1,0 +1,40 @@
+name: Build Open Rails ARM64 APK
+
+on:
+  push:
+    branches: [ "main" ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Unpack source zip
+        run: |
+          if ls *.zip 1> /dev/null 2>&1; then
+            unzip -o *.zip
+          fi
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Install .NET Android Workload
+        run: dotnet workload install android
+
+      - name: Restore and Build ARM64 APK
+        run: |
+          CSPROJ=$(find . -name "*.csproj" | head -n 1)
+          echo "Building $CSPROJ"
+          dotnet publish "$CSPROJ" -c Release -f net8.0-android -r android-arm64 -p:AndroidPackageFormat=apk
+
+      - name: Upload ARM64 APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: openrails-android-arm64-apk
+          path: "**/*.apk"
