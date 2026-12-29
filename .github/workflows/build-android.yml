@@ -1,0 +1,59 @@
+name: Build Open Rails Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup .NET 10 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Install .NET Android workload
+        run: dotnet workload install android
+
+      - name: Accept Android SDK licenses and install platform 34
+        run: |
+          if [ -z "$ANDROID_HOME" ]; then
+            echo "ANDROID_HOME is not set" && exit 1
+          fi
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-34" "build-tools;34.0.0"
+
+      - name: Clone Open Rails 1.6.1 upstream source
+        run: |
+          git clone --depth 1 --branch 1.6.1 https://github.com/openrails/openrails.git openrails-android/upstream/openrails-1.6.1
+
+      - name: Generate patched overlays & IO facades
+        working-directory: openrails-android
+        run: |
+          python3 scripts/patch_tool.py generate
+          python3 scripts/gen_io_facades.py
+          python3 scripts/gen_runactivity_sources.py
+
+      - name: Build Android Release APK
+        working-directory: openrails-android
+        run: |
+          dotnet build src/Android/OpenRails.Android -c Release -p:OrBuildAndroid=true \
+            -p:AndroidSdkDirectory="$ANDROID_HOME" -p:JavaSdkDirectory="$JAVA_HOME"
+
+      - name: Upload signed APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: OpenRails-1.6.1-android-v0.10-apk
+          path: openrails-android/src/Android/OpenRails.Android/bin/Release/net10.0-android/*-Signed.apk
+          if-no-files-found: error
